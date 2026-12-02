@@ -1,0 +1,36 @@
+name: Verify article examples
+
+on:
+  push:
+    paths:
+      - "go/**"
+      - "rust/**"
+      - ".github/workflows/verify.yml"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Test Go examples
+        working-directory: go
+        run: go test -race -mod=readonly ./...
+      - name: Run Linux IO example
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror go/io-models/linux/readiness.c -o "$RUNNER_TEMP/readiness"
+          "$RUNNER_TEMP/readiness"
+      - name: Run Rust ownership example
+        run: |
+          rustc --edition=2021 rust/ownership/main.rs -o "$RUNNER_TEMP/ownership"
+          "$RUNNER_TEMP/ownership"
