@@ -1,5 +1,5 @@
 // 学习目标：观察切片赋值、参数传递、扩容和指针元素的浅拷贝。
-// 运行：go run examples/go/day01/slice-internals/main.go
+// 运行：go run examples/go/slice/internals/main.go
 // 数值观测基于 Go 1.25.8 / darwin arm64；具体扩容容量和机器字长不属于跨平台保证。
 // 声明 main 包，使本文件可独立运行。
 package main

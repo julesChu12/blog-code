@@ -8,19 +8,26 @@ import (
 	"os"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 )
 
 func main() {
 	dsn := os.Getenv("MYSQL_DSN")
 	if dsn == "" {
-		dsn = "root:root@tcp(127.0.0.1:3306)/crm?parseTime=true&loc=UTC"
+		log.Fatal("请设置 MYSQL_DSN 并连接独立的示例数据库")
 	}
 
-	db, err := sql.Open("mysql", dsn)
+	config, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		log.Fatal("MYSQL_DSN 格式无效")
+	}
+	config.ParseTime = true
+	config.Loc = time.UTC
+	connector, err := mysql.NewConnector(config)
 	if err != nil {
 		log.Fatalf("open mysql: %v", err)
 	}
+	db := sql.OpenDB(connector)
 	defer db.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -42,6 +49,9 @@ func main() {
 		log.Fatalf("page 1: %v", err)
 	}
 	printPage("Page 1", p1)
+	if !p1.HasMore {
+		return
+	}
 
 	p2, err := QueryLeads(ctx, db, 10086, 2, p1.NextCursor, 5)
 	if err != nil {

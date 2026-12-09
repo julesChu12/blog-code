@@ -1,5 +1,5 @@
 // 学习目标：并发查询三个下游，每个最多等 80ms，用 channel 汇总结果。
-// 运行：go run examples/go/concurrency/channel-fanout-query/main.go
+// 运行：go run examples/go/channel/fanout-query/main.go
 package main
 
 import (

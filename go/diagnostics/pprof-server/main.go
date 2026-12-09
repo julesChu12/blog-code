@@ -1,15 +1,18 @@
 // 第 ⑤ 站：生产环境安全暴露 pprof 的独立协程示例
 //
 // 运行方式：
-//   cd examples/go && go run ./diagnostics/pprof-server
+//
+//	cd examples/go && go run ./diagnostics/pprof-server
 //
 // 验证端口隔离（另开一个终端）：
-//   curl -i http://127.0.0.1:8080/order/detail    # 业务端口正常 200
-//   curl -i http://127.0.0.1:8080/debug/pprof/    # 业务端口应返回 404（未泄露）
-//   curl -s http://127.0.0.1:6060/debug/pprof/ | head -n 10   # 仅本机/内网管理端口可访问
+//
+//	curl -i http://127.0.0.1:8080/order/detail    # 业务端口正常 200
+//	curl -i http://127.0.0.1:8080/debug/pprof/    # 业务端口应返回 404（未泄露）
+//	curl -s http://127.0.0.1:6060/debug/pprof/ | head -n 10   # 仅本机/内网管理端口可访问
 //
 // 线上交互采样示例：
-//   go tool pprof -top -cum "http://127.0.0.1:6060/debug/pprof/profile?seconds=5"
+//
+//	go tool pprof -top -cum "http://127.0.0.1:6060/debug/pprof/profile?seconds=5"
 package main
 
 import (

@@ -1,6 +1,6 @@
 // 学习目标：对比只在函数内使用的数组与需要在函数返回后继续使用的数组。
-// 运行：go run examples/go/day01/slice-escape/main.go
-// 分析：go build -o /tmp/day01-escape -gcflags="-m=2" examples/go/day01/slice-escape/main.go
+// 运行：go run examples/go/slice/escape/main.go
+// 分析：go build -o /tmp/day01-escape -gcflags="-m=2" examples/go/slice/escape/main.go
 // 声明 main 包，使本文件可以作为独立程序运行。
 package main
 

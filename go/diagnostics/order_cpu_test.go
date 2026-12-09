@@ -1,9 +1,10 @@
 // 第 ② 站：CPU Profile 采样与 flat / cum 对照示例
 // 采集并对比两种排序：
-//   cd examples/go && go test -run=^$ -bench=BenchmarkBuildDetailResp -cpuprofile=/tmp/order_cpu.pb.gz ./diagnostics
-//   go tool pprof -top -nodecount=8 /tmp/order_cpu.pb.gz        # 默认按 flat 排序（常见底层库占顶）
-//   go tool pprof -top -cum -nodecount=10 /tmp/order_cpu.pb.gz  # 按 cum 排序（立刻看到 buildDetailResp/calcOrderSign）
-//   go tool pprof -list=calcOrderSign /tmp/order_cpu.pb.gz      # 定位具体行
+//
+//	cd examples/go && go test -run=^$ -bench=BenchmarkBuildDetailResp -cpuprofile=/tmp/order_cpu.pb.gz ./diagnostics
+//	go tool pprof -top -nodecount=8 /tmp/order_cpu.pb.gz        # 默认按 flat 排序（常见底层库占顶）
+//	go tool pprof -top -cum -nodecount=10 /tmp/order_cpu.pb.gz  # 按 cum 排序（立刻看到 buildDetailResp/calcOrderSign）
+//	go tool pprof -list=calcOrderSign /tmp/order_cpu.pb.gz      # 定位具体行
 package diagnostics
 
 import (
