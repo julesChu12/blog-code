@@ -1,5 +1,5 @@
 // 学习目标：比较扩容频率、累计搬迁元素数和预留空间之间的取舍。
-// 运行：go run examples/go/slice/growth/main.go
+// 运行：go run examples/go/day01/slice-growth-design/main.go
 // 声明 main 包，使本文件可独立运行。
 package main
 

@@ -216,7 +216,8 @@ func main() {
 		log.Fatalf("连接 Redis 失败: %v", err)
 	}
 
-	fmt.Println("=== 3 种分布式限流算法实测（瞬时额度=5，速率=10次/秒，即每100ms恢复1个）===\n")
+	fmt.Println("=== 3 种分布式限流算法实测（瞬时额度=5，速率=10次/秒，即每100ms恢复1个）===")
+	fmt.Println()
 
 	// 1. 滑动窗口：500ms 窗口内最多 5 次（歇 350ms 还没滑出 500ms 窗口，所以仍全部拒绝！）
 	sw := &SlidingWindowLimiter{rdb: rdb, window: 500 * time.Millisecond, limit: 5}

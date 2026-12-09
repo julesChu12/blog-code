@@ -111,7 +111,8 @@ func main() {
 		sl := hashSlot(k)
 		fmt.Printf("%d(#%d) ", sl, sl/2048)
 	}
-	fmt.Println("\n")
+	fmt.Println()
+	fmt.Println()
 
 	// 2. 连本机真实 Redis 8.4.2（db 9）实跑 10 副本写入 -> 2000 并发读 -> 批量失效
 	rdb := redis.NewClient(&redis.Options{

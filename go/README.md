@@ -1,27 +1,16 @@
-# Go 文章示例
+# Go 示例
 
-按文章主题查找可运行程序和实验。各专题的 README 列出了示例、观察点和运行方式。
+配合博客 [开发与阅读](https://blog.yunmengspace.com/) 使用。
+
+- `day01/`：Slice 专题实验
+- `map-lifecycle/`：Map 专题实验
+- `concurrency/`：Context、Channel、数据竞争与锁专题实验
+
+每个目录下是一个独立的 `main.go`，可以直接运行：
 
 ```sh
-go run ./slice/sharing
-go test ./...
+go run concurrency/lock-scope/main.go wide
+go run concurrency/context-lifecycle/main.go
 ```
 
-使用 Go 1.25.8 或更新版本，从本目录执行命令。
-
-| 专题                       | 示例目录                       |
-| -------------------------- | ------------------------------ |
-| Slice                      | [`slice/`](slice/)             |
-| String                     | [`string/`](string/)           |
-| Interface                  | [`interface/`](interface/)     |
-| Map                        | [`map/`](map/)                 |
-| Channel 与 select          | [`channel/`](channel/)         |
-| Context                    | [`context/`](context/)         |
-| Mutex、RWMutex 与原子操作  | [`mutex/`](mutex/)             |
-| 并发限流与 worker pool     | [`concurrency/`](concurrency/) |
-| GMP 调度                   | [`gmp/`](gmp/)                 |
-| Linux IO 模型与 Go netpoll | [`io-models/`](io-models/)     |
-| 内存分配与 GC              | [`memory/`](memory/)           |
-| 性能诊断                   | [`diagnostics/`](diagnostics/) |
-| MySQL 查询、索引、事务与锁 | [`mysql/`](mysql/)             |
-| Redis 高并发缓存、锁与秒杀 | [`redis/`](redis/)             |
+这些文件由博客源码仓库的 `examples/go/` 自动同步而来，请优先修改源码仓库，而不是直接改这里。

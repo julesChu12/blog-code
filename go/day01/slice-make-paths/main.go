@@ -1,7 +1,7 @@
 // 学习目标：对比 nil、空字面量、make、append 和 make+copy 的创建路径。
-// 运行：go run examples/go/slice/make-paths/main.go
-// 逃逸：go build -o /tmp/day01-make-paths -gcflags="-m=2" examples/go/slice/make-paths/main.go
-// 汇编：go build -o /tmp/day01-make-paths -gcflags="-S" examples/go/slice/make-paths/main.go
+// 运行：go run examples/go/day01/slice-make-paths/main.go
+// 逃逸：go build -o /tmp/day01-make-paths -gcflags="-m=2" examples/go/day01/slice-make-paths/main.go
+// 汇编：go build -o /tmp/day01-make-paths -gcflags="-S" examples/go/day01/slice-make-paths/main.go
 // 下面的 runtime 调用和 K=4 均已在 Go 1.25.8 / darwin arm64 默认优化下核对。
 // 它们是实现细节，可能随版本、架构、编译选项变化；输出值本身不能证明栈/堆位置。
 // case 8 和 case 9 共用 case8MakeVarLocal，以 n=4 和 n=5 触发两条路径。

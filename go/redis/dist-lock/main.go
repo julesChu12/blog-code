@@ -285,7 +285,8 @@ func main() {
 		log.Fatalf("连接 Redis 失败: %v", err)
 	}
 
-	fmt.Println("=== 真实高并发扣款压测：临界区互斥 & 余额一致性对比 ===\n")
+	fmt.Println("=== 真实高并发扣款压测：临界区互斥 & 余额一致性对比 ===")
+	fmt.Println()
 	// bench1NoLock()
 	// bench2BadLock(ctx, rdb)
 	bench3GoodLockWithWatchdog(ctx, rdb)
