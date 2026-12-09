@@ -17,7 +17,7 @@ import (
 func main() {
 	dsn := os.Getenv("MYSQL_DSN")
 	if dsn == "" {
-		log.Fatal("请设置 MYSQL_DSN 并连接独立的示例数据库")
+		dsn = "root:root@tcp(127.0.0.1:3306)/crm?parseTime=true&loc=UTC"
 	}
 
 	db, err := sql.Open("mysql", dsn)
@@ -31,22 +31,8 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	if _, err := db.ExecContext(ctx, `CREATE TABLE tx_accounts (
-		id INT PRIMARY KEY,
-		balance INT NOT NULL
-	) ENGINE=InnoDB`); err != nil {
+	if err := setupTables(ctx, db); err != nil {
 		log.Fatalf("setup tables: %v", err)
-	}
-	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := db.ExecContext(cleanupCtx, `DROP TABLE tx_accounts`); err != nil {
-			log.Printf("清理示例表: %v", err)
-		}
-	}()
-	if _, err := db.ExecContext(ctx, `INSERT INTO tx_accounts VALUES (1, 1000), (2, 1000)`); err != nil {
-		log.Printf("初始化示例账户: %v", err)
-		return
 	}
 
 	fmt.Println("=== 1) 复现交叉持锁死锁 (Error 1213) ===")
@@ -60,6 +46,23 @@ func main() {
 
 	fmt.Println("\n=== 4) 修复 B：原子条件更新 (WHERE id = 1 AND balance >= 100) ===")
 	demoAtomicConditionFix(ctx, db)
+}
+
+func setupTables(ctx context.Context, db *sql.DB) error {
+	stmts := []string{
+		`DROP TABLE IF EXISTS tx_accounts`,
+		`CREATE TABLE tx_accounts (
+			id INT PRIMARY KEY,
+			balance INT NOT NULL
+		) ENGINE=InnoDB`,
+		`INSERT INTO tx_accounts VALUES (1, 1000), (2, 1000)`,
+	}
+	for _, s := range stmts {
+		if _, err := db.ExecContext(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func resetBalance(ctx context.Context, db *sql.DB, balance int) error {

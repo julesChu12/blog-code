@@ -1,8 +1,7 @@
 // 第 ④ 站：Execution Trace（执行轨迹）示例
 // 采集并打开时间轴视图：
-//
-//	cd examples/go && go test -run=TestOrderDetailTrace -trace=/tmp/order_trace.out ./diagnostics
-//	go tool trace /tmp/order_trace.out
+//   cd examples/go && go test -run=TestOrderDetailTrace -trace=/tmp/order_trace.out ./diagnostics
+//   go tool trace /tmp/order_trace.out
 package diagnostics
 
 import (

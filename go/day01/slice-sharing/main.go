@@ -1,5 +1,5 @@
 // 学习目标：区分切片本身与底层数组，观察限制容量如何影响 append。
-// 运行：go run examples/go/slice/sharing/main.go
+// 运行：go run examples/go/day01/slice-sharing/main.go
 // 声明可执行程序所属的 main 包；程序从 main 函数开始执行。
 package main
 
