@@ -193,11 +193,21 @@ func main() {
 		DialTimeout:  500 * time.Millisecond,
 		ReadTimeout:  500 * time.Millisecond,
 		WriteTimeout: 500 * time.Millisecond,
-		MaxRetries:   0,
+		MaxRetries:   -1, // -1 禁用自动重试（0 会触发默认 3 次）
 		PoolSize:     64,
 	})
 	defer func() {
-		_ = rdb.FlushDB(context.Background()).Err()
+		_ = rdb.Del(context.Background(),
+			"sign:202612:user:1001",
+			"dau:20261208",
+			"dau:20261209",
+			"dau:both:0809",
+			"uv:home:20261208",
+			"uv:home:20261209",
+			"uv:home:2days",
+			"delay:order:close",
+			"rank:sku:sales:20261209",
+		).Err()
 		_ = rdb.Close()
 	}()
 

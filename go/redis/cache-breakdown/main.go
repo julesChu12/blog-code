@@ -14,7 +14,8 @@ import (
 )
 
 const (
-	skuKey      = "sku:detail:1001"
+	skuID       = "1001"
+	skuKey      = "sku:detail:" + skuID
 	concurrency = 200
 	dbLatency   = 50 * time.Millisecond
 )
@@ -36,11 +37,11 @@ func (db *fakeDB) querySKU(ctx context.Context, skuID string) (string, error) {
 func newRedisClient() *redis.Client {
 	return redis.NewClient(&redis.Options{
 		Addr:         "127.0.0.1:6379",
-		DB:           9, // 独立实验 DB，测完清空
+		DB:           9, // 独立实验 DB，退出仅删除本示例创建的 key
 		DialTimeout:  500 * time.Millisecond,
 		ReadTimeout:  200 * time.Millisecond,
 		WriteTimeout: 200 * time.Millisecond,
-		MaxRetries:   0,
+		MaxRetries:   -1, // -1 禁用自动重试（0 会触发默认 3 次）
 		PoolSize:     64,
 		MinIdleConns: 16,
 		PoolTimeout:  500 * time.Millisecond,
@@ -56,7 +57,7 @@ func getWithoutSF(ctx context.Context, rdb *redis.Client, db *fakeDB) (string, e
 	if !errors.Is(err, redis.Nil) {
 		return "", fmt.Errorf("redis err: %w", err)
 	}
-	val, err = db.querySKU(ctx, "1001")
+	val, err = db.querySKU(ctx, skuID)
 	if err != nil {
 		return "", err
 	}
@@ -75,7 +76,7 @@ func getWithSFBadCtx(ctx context.Context, rdb *redis.Client, db *fakeDB, sf *sin
 	}
 	v, err, _ := sf.Do(skuKey, func() (any, error) {
 		// 坑：直接复用第 1 个调用者的 ctx，它一取消全员陪葬！
-		res, err := db.querySKU(ctx, "1001")
+		res, err := db.querySKU(ctx, skuID)
 		if err != nil {
 			return "", err
 		}
@@ -101,7 +102,7 @@ func getWithSFGood(ctx context.Context, rdb *redis.Client, db *fakeDB, sf *singl
 		dbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
 
-		res, err := db.querySKU(dbCtx, "1001")
+		res, err := db.querySKU(dbCtx, skuID)
 		if err != nil {
 			return "", err
 		}
@@ -170,7 +171,7 @@ func runBurst(name string, rdb *redis.Client, firstTimeout time.Duration, fn fun
 func main() {
 	rdb := newRedisClient()
 	defer func() {
-		_ = rdb.FlushDB(context.Background()).Err()
+		_ = rdb.Del(context.Background(), skuKey).Err()
 		_ = rdb.Close()
 	}()
 

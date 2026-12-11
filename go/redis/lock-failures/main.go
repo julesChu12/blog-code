@@ -239,11 +239,16 @@ func main() {
 		DialTimeout:  500 * time.Millisecond,
 		ReadTimeout:  200 * time.Millisecond,
 		WriteTimeout: 200 * time.Millisecond,
-		MaxRetries:   0,
+		MaxRetries:   -1, // -1 禁用自动重试（0 会触发默认 3 次）
 		PoolSize:     32,
 	})
 	defer func() {
-		_ = rdb.FlushDB(context.Background()).Err()
+		_ = rdb.Del(context.Background(),
+			"lock:refund:demo1",
+			"lock:old_master:refund:10086",
+			"lock:new_master:refund:10086",
+			"lock:refund:20088",
+		).Err()
 		_ = rdb.Close()
 	}()
 

@@ -1,9 +1,10 @@
 // 第 ① 站：基准测试常见失真与对比（Go 1.25+）
 // 运行对比示例：
-//   cd examples/go && go test -run=^$ -bench=BenchmarkFormatOrderLabel -benchmem -count=5 ./diagnostics
-//   cd examples/go && go test -run=^$ -bench=BenchmarkSumOrder -benchmem ./diagnostics
-//   cd examples/go && go test -run=^$ -bench=BenchmarkCalcDiscount -benchmem ./diagnostics
-//   cd examples/go && go test -run=^$ -bench=BenchmarkSortOrders -benchmem ./diagnostics
+//
+//	cd examples/go && go test -run=^$ -bench=BenchmarkFormatOrderLabel -benchmem -count=5 ./diagnostics
+//	cd examples/go && go test -run=^$ -bench=BenchmarkSumOrder -benchmem ./diagnostics
+//	cd examples/go && go test -run=^$ -bench=BenchmarkCalcDiscount -benchmem ./diagnostics
+//	cd examples/go && go test -run=^$ -bench=BenchmarkSortOrders -benchmem ./diagnostics
 package diagnostics
 
 import (

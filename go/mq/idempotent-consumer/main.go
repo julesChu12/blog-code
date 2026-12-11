@@ -87,6 +87,20 @@ func createTopic(ctx context.Context, broker, topic string) error {
 	return nil
 }
 
+var (
+	errPointsAccountMissing = errors.New("points account not found")
+	errShipPreconditionWait = errors.New("order precondition not ready for shipping")
+	errShipInvalidState     = errors.New("order in non-shippable terminal state")
+)
+
+// ShipOutcome 表示发货状态机条件更新的明确分类结果。
+type ShipOutcome int
+
+const (
+	ShipSucceeded ShipOutcome = iota
+	ShipAlreadyDone
+)
+
 // grantPointsIdempotent 方案 1：防重表 UNIQUE/PRIMARY KEY + 加积分在同一个 MySQL 本地事务里
 // 返回值 duplicated=true 表示该消息已处理过，调用方应直接 ACK 放行，切勿无限重试
 func grantPointsIdempotent(ctx context.Context, db *sql.DB, ev PointsEvent) (duplicated bool, err error) {
@@ -106,12 +120,21 @@ func grantPointsIdempotent(ctx context.Context, db *sql.DB, ev PointsEvent) (dup
 		return false, err
 	}
 
-	// 2. 在同一个本地事务里加积分：要么防重记录和积分同时提交，要么同时回滚
-	if _, err := tx.ExecContext(ctx,
+	// 2. 在同一个本地事务里加积分，且必须核对 RowsAffected：
+	// 若用户积分账户行缺失，绝不能让防重记录单独提交（否则补建账户后重放也会被 1062 跳过，导致永久漏记）。
+	res, err := tx.ExecContext(ctx,
 		`UPDATE mq_user_points SET points = points + ? WHERE user_id = ?`,
 		ev.Points, ev.UserID,
-	); err != nil {
+	)
+	if err != nil {
 		return false, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if affected != 1 {
+		return false, fmt.Errorf("%w: user_id=%d affected=%d", errPointsAccountMissing, ev.UserID, affected)
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -121,19 +144,44 @@ func grantPointsIdempotent(ctx context.Context, db *sql.DB, ev PointsEvent) (dup
 }
 
 // shipOrderStateMachine 方案 2：状态机条件更新（零额外防重表）
-func shipOrderStateMachine(ctx context.Context, db *sql.DB, orderID int64) (alreadyShipped bool, err error) {
+// RowsAffected == 0 不能一律当作“已重复发货”直接 ACK，必须回查订单当前状态以区分：
+// - 已 SHIPPED：真重复，可安全幂等跳过并 ACK
+// - 不存在或仍为 CREATED：前置事件未就绪（乱序），返回错误触发重试/延迟，绝不可误 ACK
+// - 已 CLOSED/REFUNDED 等其他状态：非法状态冲突，返回错误告警或转死信人工介入
+func shipOrderStateMachine(ctx context.Context, db *sql.DB, orderID int64) (ShipOutcome, error) {
 	res, err := db.ExecContext(ctx,
 		`UPDATE mq_ship_orders SET status = 'SHIPPED' WHERE order_id = ? AND status = 'PAID'`,
 		orderID,
 	)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	return affected == 0, nil
+	if affected == 1 {
+		return ShipSucceeded, nil
+	}
+
+	var status string
+	err = db.QueryRowContext(ctx,
+		`SELECT status FROM mq_ship_orders WHERE order_id = ?`, orderID,
+	).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w: order_id=%d not found", errShipPreconditionWait, orderID)
+	}
+	if err != nil {
+		return 0, err
+	}
+	switch status {
+	case "SHIPPED":
+		return ShipAlreadyDone, nil
+	case "CREATED":
+		return 0, fmt.Errorf("%w: order_id=%d status=%s", errShipPreconditionWait, orderID, status)
+	default:
+		return 0, fmt.Errorf("%w: order_id=%d status=%s", errShipInvalidState, orderID, status)
+	}
 }
 
 func main() {
@@ -220,7 +268,11 @@ func main() {
 			} else {
 				fmt.Printf("  Offset=%d | event=%s 首次处理成功 -> 积分 +%d，手动 ACK\n", r.Offset, got.EventID, got.Points)
 			}
-			_ = consumer.CommitRecords(runCtx, r)
+			if err := consumer.CommitRecords(runCtx, r); err != nil {
+				log.Printf("  CommitRecords failed: topic=%s P=%d Offset=%d err=%v（可能触发重放，由幂等逻辑兜底）",
+					r.Topic, r.Partition, r.Offset, err)
+				return
+			}
 			seen++
 		})
 	}
@@ -257,12 +309,12 @@ func main() {
 	var shipOK, shipDup atomic.Int64
 	for range 10 {
 		wg.Go(func() {
-			already, err := shipOrderStateMachine(ctx, db, 3001)
+			outcome, err := shipOrderStateMachine(ctx, db, 3001)
 			if err != nil {
 				log.Printf("ship err: %v", err)
 				return
 			}
-			if already {
+			if outcome == ShipAlreadyDone {
 				shipDup.Add(1)
 			} else {
 				shipOK.Add(1)

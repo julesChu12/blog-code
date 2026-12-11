@@ -81,26 +81,6 @@ func (b *OrderBook) CreateOrder(userID string, failThisUser bool) error {
 // ---------------- 3. 真实高并发秒杀全链路压测 ----------------
 
 func main() {
-	rdb := redis.NewClient(&redis.Options{
-		Addr:         "127.0.0.1:6379",
-		DB:           9,
-		DialTimeout:  500 * time.Millisecond,
-		ReadTimeout:  200 * time.Millisecond,
-		WriteTimeout: 200 * time.Millisecond,
-		MaxRetries:   0,
-		PoolSize:     64,
-		MinIdleConns: 16,
-	})
-	defer func() {
-		_ = rdb.FlushDB(context.Background()).Err()
-		_ = rdb.Close()
-	}()
-
-	ctx := context.Background()
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		log.Fatalf("连接 Redis 失败: %v", err)
-	}
-
 	const (
 		initStock     = 20
 		userCount     = 200 // 200 个真实用户
@@ -109,7 +89,27 @@ func main() {
 		buyersKey     = "seckill:buyers:{sku:1001}"
 	)
 
-	// 预热库存到 Redis，并初始化 MySQL 最终账本
+	rdb := redis.NewClient(&redis.Options{
+		Addr:         "127.0.0.1:6379",
+		DB:           9,
+		DialTimeout:  500 * time.Millisecond,
+		ReadTimeout:  200 * time.Millisecond,
+		WriteTimeout: 200 * time.Millisecond,
+		MaxRetries:   -1, // -1 禁用自动重试（0 会触发默认 3 次）
+		PoolSize:     64,
+		MinIdleConns: 16,
+	})
+	defer func() {
+		_ = rdb.Del(context.Background(), stockKey, buyersKey).Err()
+		_ = rdb.Close()
+	}()
+
+	ctx := context.Background()
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		log.Fatalf("连接 Redis 失败: %v", err)
+	}
+
+	// 预热库存到 Redis，并初始化内存模拟账本
 	_ = rdb.Del(ctx, stockKey, buyersKey).Err()
 	if err := rdb.Set(ctx, stockKey, initStock, 10*time.Minute).Err(); err != nil {
 		log.Fatalf("init stock: %v", err)
@@ -119,11 +119,12 @@ func main() {
 	// 模拟 MQ 队列：只有 Redis 预扣成功的极少数请求，才能进入异步落库通道
 	orderQueue := make(chan string, 100)
 	var (
-		preDeductOK   atomic.Int64 // 预扣成功次数
-		soldOutCount  atomic.Int64 // 已售罄拦截次数
-		dupBuyBlocked atomic.Int64 // 一人一单拦截次数
-		dbOK          atomic.Int64 // MySQL 成功落库次数
-		dbRollback    atomic.Int64 // MySQL 落库失败回补次数
+		preDeductOK       atomic.Int64 // 预扣成功次数
+		soldOutCount      atomic.Int64 // 已售罄拦截次数
+		dupBuyBlocked     atomic.Int64 // 一人一单拦截次数
+		dbOK              atomic.Int64 // 模拟账本成单次数
+		rollbackAttempted atomic.Int64 // 触发回补尝试次数
+		rollbackApplied   atomic.Int64 // Redis 实际回补生效次数
 	)
 
 	// 启动异步落库消费者（模拟 MQ Consumer）
@@ -135,9 +136,14 @@ func main() {
 			// 故意让第 3、第 10 笔落库失败，验证幂等回补 Redis 库存
 			simulateFail := (seq == 3 || seq == 10)
 			if err := ledger.CreateOrder(userID, simulateFail); err != nil {
-				// 落库失败 -> 立刻回补 Redis 库存 + 移除买家标记
-				_, _ = rollbackScript.Run(ctx, rdb, []string{stockKey, buyersKey}, userID).Int()
-				dbRollback.Add(1)
+				// 落库失败 -> 立刻回补 Redis 库存 + 移除买家标记，并区分“尝试”与“实际生效”
+				rollbackAttempted.Add(1)
+				applied, rbErr := rollbackScript.Run(ctx, rdb, []string{stockKey, buyersKey}, userID).Int()
+				if rbErr != nil {
+					log.Printf("rollback lua err for %s: %v", userID, rbErr)
+				} else if applied == 1 {
+					rollbackApplied.Add(1)
+				}
 				continue
 			}
 			dbOK.Add(1)
@@ -183,8 +189,8 @@ func main() {
 		userCount*clicksPerUser, initStock, time.Since(t0).Round(time.Millisecond))
 	fmt.Printf("1. Redis 闸门拦截 | 预扣成功=%d | 已售罄拦截=%d | 一人一单拦截=%d\n",
 		preDeductOK.Load(), soldOutCount.Load(), dupBuyBlocked.Load())
-	fmt.Printf("2. MySQL 异步落库 | 成单=%d | 失败回补=%d\n",
-		dbOK.Load(), dbRollback.Load())
-	fmt.Printf("3. 最终双边对账   | Redis 剩余库存=%d, 买家数=%d | MySQL 剩余库存=%d, 成单数=%d\n",
+	fmt.Printf("2. 模拟异步落库   | 成单=%d | 回补尝试=%d (生效=%d)\n",
+		dbOK.Load(), rollbackAttempted.Load(), rollbackApplied.Load())
+	fmt.Printf("3. 最终双边对账   | Redis 剩余库存=%d, 买家数=%d | 模拟账本剩余库存=%d, 成单数=%d\n",
 		redisStockLeft, redisBuyerCount, ledger.stock, ledger.created)
 }

@@ -10,7 +10,7 @@
 | 滑动窗口、令牌桶与 GCRA 限流 | [`rate-limiter/`](rate-limiter/)            | `go run -race ./redis/rate-limiter`    |
 | Bitmap、HyperLogLog 与 ZSet  | [`classic-patterns/`](classic-patterns/)    | `go run -race ./redis/classic-patterns` |
 
-所有示例默认连接本机 `127.0.0.1:6379` 的独立测试库 `DB 9`，并在运行结束后自动 `FLUSHDB` 清理。启动临时 Redis 容器示例：
+所有示例默认连接本机 `127.0.0.1:6379` 的测试库 `DB 9`，退出时只删除本示例创建的 key（不执行 `FLUSHDB`）。仍建议在独立的一次性 Redis 容器中运行：
 
 ```sh
 docker run --rm -d --name blog-examples-redis -p 127.0.0.1:6379:6379 redis:8.4

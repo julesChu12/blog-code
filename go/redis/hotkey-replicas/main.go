@@ -121,12 +121,13 @@ func main() {
 		DialTimeout:  500 * time.Millisecond,
 		ReadTimeout:  200 * time.Millisecond,
 		WriteTimeout: 200 * time.Millisecond,
-		MaxRetries:   0,
+		MaxRetries:   -1, // -1 禁用自动重试（0 会触发默认 3 次）
 		PoolSize:     64,
 		MinIdleConns: 16,
 	})
+	store := NewHotKeyStore(rdb, replicaCount)
 	defer func() {
-		_ = rdb.FlushDB(context.Background()).Err()
+		_ = store.InvalidateAll(context.Background(), skuID)
 		_ = rdb.Close()
 	}()
 
@@ -134,8 +135,6 @@ func main() {
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		log.Fatalf("连接 Redis 失败: %v", err)
 	}
-
-	store := NewHotKeyStore(rdb, replicaCount)
 
 	// Step A: 写入 10 份副本
 	if err := store.SetAll(ctx, skuID, `{"sku":"1001","price":9900}`, 5*time.Minute); err != nil {

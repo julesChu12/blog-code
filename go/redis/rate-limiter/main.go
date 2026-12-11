@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"sync"
@@ -14,10 +16,10 @@ import (
 // ==================== 1. 滑动窗口限流（ZSet + Lua） ====================
 // 适用：单用户 / 单 IP 精准防刷（严格限制任意连续 windowMs 内不超过 limit 次）
 // KEYS[1]: 限流 key
-// ARGV[1]: 当前毫秒时间戳 nowMs
+// ARGV[1]: 当前毫秒时间戳 nowMs（多实例生产环境应确保节点时钟同步，或直接在 Lua 内使用 redis.call("TIME")）
 // ARGV[2]: 窗口长度 windowMs
 // ARGV[3]: 窗口内上限 limit
-// ARGV[4]: 本次请求唯一成员名 reqID（防止同一毫秒多个请求覆盖同一个 member）
+// ARGV[4]: 本次请求全局唯一成员名 reqID（必须跨实例唯一，防止多实例同毫秒 ZADD 覆盖导致少计）
 var slidingWindowScript = redis.NewScript(`
 local key    = KEYS[1]
 local now    = tonumber(ARGV[1])
@@ -36,16 +38,42 @@ redis.call("PEXPIRE", key, window)
 return 1
 `)
 
+func newInstanceID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("fallback-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
+}
+
 type SlidingWindowLimiter struct {
-	rdb    *redis.Client
-	window time.Duration
-	limit  int
-	seq    atomic.Int64
+	rdb        *redis.Client
+	window     time.Duration
+	limit      int
+	instanceID string
+	seq        atomic.Int64
+}
+
+func NewSlidingWindowLimiter(rdb *redis.Client, window time.Duration, limit int) *SlidingWindowLimiter {
+	return &SlidingWindowLimiter{
+		rdb:        rdb,
+		window:     window,
+		limit:      limit,
+		instanceID: newInstanceID(),
+	}
+}
+
+func (l *SlidingWindowLimiter) nextMember(nowMs int64) string {
+	inst := l.instanceID
+	if inst == "" {
+		inst = newInstanceID()
+	}
+	return fmt.Sprintf("%d-%s-%d", nowMs, inst, l.seq.Add(1))
 }
 
 func (l *SlidingWindowLimiter) Allow(ctx context.Context, key string) (bool, error) {
 	nowMs := time.Now().UnixMilli()
-	member := fmt.Sprintf("%d-%d", nowMs, l.seq.Add(1))
+	member := l.nextMember(nowMs)
 	res, err := slidingWindowScript.Run(ctx, l.rdb, []string{key},
 		nowMs, l.window.Milliseconds(), l.limit, member).Int()
 	return res == 1, err
@@ -197,17 +225,23 @@ func runConcurrentTest(name string, allowFn func() (bool, time.Duration, error))
 }
 
 func main() {
+	const (
+		swKey   = "rl:sw:u1001"
+		tbKey   = "rl:tb:u1001"
+		gcraKey = "rl:gcra:u1001"
+	)
+
 	rdb := redis.NewClient(&redis.Options{
 		Addr:         "127.0.0.1:6379",
 		DB:           9,
 		DialTimeout:  500 * time.Millisecond,
 		ReadTimeout:  200 * time.Millisecond,
 		WriteTimeout: 200 * time.Millisecond,
-		MaxRetries:   0,
+		MaxRetries:   -1, // -1 禁用自动重试（0 会触发默认 3 次）
 		PoolSize:     32,
 	})
 	defer func() {
-		_ = rdb.FlushDB(context.Background()).Err()
+		_ = rdb.Del(context.Background(), swKey, tbKey, gcraKey).Err()
 		_ = rdb.Close()
 	}()
 
@@ -215,27 +249,28 @@ func main() {
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		log.Fatalf("连接 Redis 失败: %v", err)
 	}
+	_ = rdb.Del(ctx, swKey, tbKey, gcraKey).Err()
 
 	fmt.Println("=== 3 种分布式限流算法实测（瞬时额度=5，速率=10次/秒，即每100ms恢复1个）===")
 	fmt.Println()
 
 	// 1. 滑动窗口：500ms 窗口内最多 5 次（歇 350ms 还没滑出 500ms 窗口，所以仍全部拒绝！）
-	sw := &SlidingWindowLimiter{rdb: rdb, window: 500 * time.Millisecond, limit: 5}
+	sw := NewSlidingWindowLimiter(rdb, 500*time.Millisecond, 5)
 	runConcurrentTest("1. 滑动窗口", func() (bool, time.Duration, error) {
-		ok, err := sw.Allow(ctx, "rl:sw:u1001")
+		ok, err := sw.Allow(ctx, swKey)
 		return ok, 0, err
 	})
 
 	// 2. 令牌桶：容量 5，速率 10/秒（歇 350ms 匀速补回 3 个令牌 -> 放行 3 次、拒绝 2 次！）
 	tb := &TokenBucketLimiter{rdb: rdb, capacity: 5, ratePerSec: 10}
 	runConcurrentTest("2. 令牌桶", func() (bool, time.Duration, error) {
-		ok, err := tb.Allow(ctx, "rl:tb:u1001")
+		ok, err := tb.Allow(ctx, tbKey)
 		return ok, 0, err
 	})
 
 	// 3. GCRA：间隔 100ms（10/秒），允许突发 5（与令牌桶完全等价：歇 350ms 同样放行 3 次、拒绝 2 次！）
 	gcra := &GCRALimiter{rdb: rdb, emissionMs: 100, burst: 5}
 	runConcurrentTest("3. GCRA", func() (bool, time.Duration, error) {
-		return gcra.Allow(ctx, "rl:gcra:u1001")
+		return gcra.Allow(ctx, gcraKey)
 	})
 }

@@ -47,7 +47,7 @@ func createTopic(ctx context.Context, broker, topic string, partitions int32) er
 
 // runWorkerPod 模拟一个生产常驻消费 Pod：
 // - 监听 ctx 取消（对应 K8s 发版 SIGTERM / Ctrl+C SIGINT）
-// - 限制每次 PollRecords 最多拉 3 条，防止单批耗时击穿 max.poll.interval.ms
+// - 限制每次 PollRecords 最多拉 3 条，控制单批处理耗时，避免触发 Rebalance 时超过 RebalanceTimeout
 // - 开启 BlockRebalanceOnPoll + OnPartitionsRevoked，保证重平衡/停机前把已处理完的 Offset 刷干净
 func runWorkerPod(runCtx context.Context, broker, topic, group, podName string, processed *atomic.Int64) error {
 	cl, err := kgo.NewClient(
@@ -105,10 +105,13 @@ func runWorkerPod(runCtx context.Context, broker, topic, group, podName string, 
 		})
 
 		// 4. 关键：只显式提交真正落库成功的 done，且用独立的超时 context（不能用已 cancel 的 runCtx！）
+		// 本例在 EachRecord 内串行处理，done 天然构成每分区的连续前缀；若改为并行 worker，必须按分区只提交连续完成的水位线。
 		if len(done) > 0 {
 			commitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			if err := cl.CommitRecords(commitCtx, done...); err != nil {
-				log.Printf("  [%s] CommitRecords err: %v", podName, err)
+				last := done[len(done)-1]
+				log.Printf("  [%s] CommitRecords err (topic=%s P=%d lastOffset=%d batch=%d): %v（后任可能重放，交由业务幂等兜底）",
+					podName, last.Topic, last.Partition, last.Offset, len(done), err)
 			}
 			cancel()
 		}
